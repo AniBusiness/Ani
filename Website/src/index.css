@@ -1,0 +1,244 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Space Grotesk", system-ui, sans-serif;
+  --font-serif: "Instrument Serif", Georgia, serif;
+  --font-sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+:root {
+  --bg-void: #07090e;
+  --bg-surface: #0e131d;
+  --bg-elevated: #141b29;
+  --ink-primary: #eef2f7;
+  --ink-secondary: #98a3b3;
+  --ink-muted: #6e7b8f;
+  --accent-cyan: #5ab9fc;
+  --accent-cyan-ink: #07090e;
+  --accent-brass: #d9a441;
+  --border-hairline: rgba(238, 242, 247, 0.11);
+  --border-strong: rgba(238, 242, 247, 0.22);
+
+  /* Emil Kowalski motion timing & easing tokens */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@layer base {
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html {
+    scroll-behavior: auto;
+    background-color: var(--bg-void);
+    color: var(--ink-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    scrollbar-color: rgba(152, 163, 179, 0.28) var(--bg-void);
+    scrollbar-width: thin;
+  }
+
+  body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    overflow-x: hidden;
+    background-color: var(--bg-void);
+    color: var(--ink-primary);
+    caret-color: var(--accent-cyan);
+  }
+
+  ::selection {
+    background-color: rgba(90, 185, 252, 0.28);
+    color: #ffffff;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  /* Instant focus ring — zero transition lag per Taste & Emil rules */
+  :focus-visible {
+    outline: 2px solid var(--accent-cyan);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Custom subtle scrollbars inside drawers */
+.dossier-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.dossier-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.dossier-scroll::-webkit-scrollbar-thumb {
+  background: rgba(152, 163, 179, 0.22);
+  border-radius: 999px;
+}
+
+/* Tactile press feedback for every interactive button (150ms ease-out, scale 0.97) */
+.tactile-btn {
+  touch-action: manipulation;
+  transition:
+    transform 150ms var(--ease-out),
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    opacity 150ms ease;
+}
+
+.tactile-btn:active {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tactile-lift:hover {
+    transform: translateY(-1px);
+  }
+  .tactile-lift:active {
+    transform: translateY(0) scale(0.97);
+  }
+}
+
+/* Choreographed hero entrance (Lead -> Support -> Cue, non-uniform timing, never blocks input) */
+@keyframes heroArrive {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.hero-stagger-lead {
+  animation: heroArrive 580ms var(--ease-out) 0ms both;
+}
+.hero-stagger-support {
+  animation: heroArrive 500ms var(--ease-out) 70ms both;
+}
+.hero-stagger-actions {
+  animation: heroArrive 460ms var(--ease-out) 130ms both;
+}
+
+/* Modal & Sheet entrances — never scale(0), start from scale(0.96) or off-edge translate */
+@keyframes modalArrive {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes modalExit {
+  from {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.96) translateY(6px);
+  }
+}
+
+@keyframes drawerSideArrive {
+  from {
+    opacity: 0;
+    transform: translateX(32px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes drawerSheetArrive {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes backdropArrive {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.anim-backdrop-in {
+  animation: backdropArrive 220ms var(--ease-out) both;
+}
+
+.anim-modal-in {
+  animation: modalArrive 280ms var(--ease-out) both;
+}
+
+.anim-drawer-in {
+  animation: drawerSheetArrive 340ms var(--ease-drawer) both;
+}
+
+@media (min-width: 640px) {
+  .anim-drawer-in {
+    animation: drawerSideArrive 340ms var(--ease-drawer) both;
+  }
+}
+
+/* Subtle blur-bridged swap for state toggles (Copy -> Copied, tab switch) */
+.blur-bridge {
+  transition:
+    opacity 180ms ease,
+    filter 180ms ease,
+    transform 180ms var(--ease-out);
+}
+
+/* Gentle reduced motion: preserve state clarity & opacity feedback while removing spatial travel */
+@media (prefers-reduced-motion: reduce) {
+  .hero-stagger-lead,
+  .hero-stagger-support,
+  .hero-stagger-actions,
+  .anim-modal-in,
+  .anim-drawer-in {
+    animation: backdropArrive 180ms ease both;
+  }
+  .tactile-btn:active,
+  .tactile-lift:hover,
+  .tactile-lift:active {
+    transform: none;
+  }
+}
