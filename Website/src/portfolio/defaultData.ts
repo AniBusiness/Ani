@@ -252,7 +252,7 @@ export const DEFAULT_PORTFOLIO_DATA: PortfolioData = {
       category: 'Research Paper',
       readTime: 'Founder Story',
       abstract:
-        'Why a mechanical engineering and IIT Madras data science student spent relentless late nights studying human DNA—building machine learning algorithms to spot biological sequence signatures and hereditary patterns.',
+        'Viewing human DNA as nature’s ultimate information system—applying machine learning and statistical modeling to decode sequence motifs, structural patterns, and hereditary signatures.',
       keyTakeaways: [
         'Human DNA is nature’s densest living archive—encoding millennia of adaptation and hereditary lineage.',
         'Combining IIT Madras ML (8.2 CGPA) with self-taught bioinformatics opens frontier startup problems.',
