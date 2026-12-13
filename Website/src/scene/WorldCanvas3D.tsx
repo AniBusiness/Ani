@@ -554,7 +554,12 @@ export function WorldCanvas3D({
               | undefined) ?? null
           : null;
 
-      const key = action?.type === 'open-contact' ? 'open-contact' : '';
+      const key =
+        action?.type === 'open-contact'
+          ? 'open-contact'
+          : action?.type === 'open-url'
+            ? action.url
+            : '';
 
       if (key !== lastHoverActionKey) {
         lastHoverActionKey = key;
@@ -566,6 +571,22 @@ export function WorldCanvas3D({
     let downY = 0;
     let downTime = 0;
 
+    let lastDownX = 0;
+    let lastDownY = 0;
+
+    const getHitAction = (clientX: number, clientY: number): InteractiveAction | null => {
+      camera.updateMatrixWorld();
+      _ndc.x = (clientX / window.innerWidth) * 2 - 1;
+      _ndc.y = -(clientY / window.innerHeight) * 2 + 1;
+      _raycaster.setFromCamera(_ndc, camera);
+      const hits = _raycaster.intersectObjects(world.interactiveMeshes, false);
+      if (hits.length === 0) return null;
+      return (
+        (hits[0].object.userData.interactiveAction as InteractiveAction | undefined) ??
+        null
+      );
+    };
+
     const onPointerDown = (e: PointerEvent) => {
       const targetEl = e.target as HTMLElement | null;
       if (targetEl && targetEl.closest('header, button, a, [role="dialog"]')) {
@@ -574,6 +595,8 @@ export function WorldCanvas3D({
       }
       downX = e.clientX;
       downY = e.clientY;
+      lastDownX = e.clientX;
+      lastDownY = e.clientY;
       downTime = performance.now();
     };
 
@@ -585,18 +608,24 @@ export function WorldCanvas3D({
         return;
       }
 
-      _ndc.x = (e.clientX / window.innerWidth) * 2 - 1;
-      _ndc.y = -(e.clientY / window.innerHeight) * 2 + 1;
-      _raycaster.setFromCamera(_ndc, camera);
-      const hits = _raycaster.intersectObjects(world.interactiveMeshes, false);
+      const action = getHitAction(e.clientX, e.clientY);
+      if (action?.type === 'open-contact') {
+        callbacksRef.current.onOpenContact();
+      }
+    };
 
-      if (hits.length > 0) {
-        const action = hits[0].object.userData.interactiveAction as
-          | InteractiveAction
-          | undefined;
-        if (action?.type === 'open-contact') {
-          callbacksRef.current.onOpenContact();
-        }
+    const onClick = (e: MouseEvent) => {
+      const targetEl = e.target as HTMLElement | null;
+      if (targetEl && targetEl.closest('header, button, a, [role="dialog"]')) {
+        return;
+      }
+      const dx = e.clientX - lastDownX;
+      const dy = e.clientY - lastDownY;
+      if (dx * dx + dy * dy > 18 * 18) return;
+
+      const action = getHitAction(e.clientX, e.clientY);
+      if (action?.type === 'open-url') {
+        window.open(action.url, '_blank', 'noopener,noreferrer');
       }
     };
 
@@ -632,6 +661,7 @@ export function WorldCanvas3D({
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     window.addEventListener('pointerdown', onPointerDown, { passive: true });
     window.addEventListener('pointerup', onPointerUp, { passive: true });
+    window.addEventListener('click', onClick);
     window.addEventListener('resize', onResize);
 
     applyScenePose(0);
@@ -652,6 +682,7 @@ export function WorldCanvas3D({
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('click', onClick);
       window.removeEventListener('resize', onResize);
       renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
       renderer.domElement.removeEventListener(
