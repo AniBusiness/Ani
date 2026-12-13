@@ -446,6 +446,8 @@ function createCurvedSurfaceMesh(
     thetaLength,
   );
   geo.scale(-1, 1, 1);
+  geo.computeBoundingSphere();
+  geo.computeBoundingBox();
   const mat = createDisplayFaceMaterial(texture, THREE.DoubleSide);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.z = radius;
