@@ -52,7 +52,7 @@ function configureTex(tex: THREE.Texture, maxAniso: number, isColor: boolean): T
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
   tex.generateMipmaps = true;
-  tex.anisotropy = Math.min(16, maxAniso);
+  tex.anisotropy = Math.min(8, maxAniso);
   tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   tex.needsUpdate = true;
   return tex;
@@ -193,12 +193,15 @@ function loadPhotoAssets(
     }
   });
 
-  const envTask = Promise.all([
-    loadHdr('/textures/env_studio_lab.hdr'),
-    loadHdr('/textures/env_warm_temple.hdr'),
-  ]).then(([studio, warm]) => {
+  const envTask = loadHdr('/textures/env_studio_lab.hdr').then((studio) => {
     if (!cancelled) {
       pack.envStudioLab = studio;
+    }
+  });
+
+  // Load the warm HDRI lazily so Act 1 paints and gets its studio IBL immediately.
+  loadHdr('/textures/env_warm_temple.hdr').then((warm) => {
+    if (!cancelled) {
       pack.envWarmTemple = warm;
     }
   });
@@ -513,7 +516,7 @@ function createBrushedMetalMaps(
   roughnessMap: THREE.CanvasTexture;
   normalMap: THREE.CanvasTexture;
 } {
-  const size = 512;
+  const size = 64;
   const colorCanvas = document.createElement('canvas');
   const roughCanvas = document.createElement('canvas');
   colorCanvas.width = roughCanvas.width = size;
@@ -670,7 +673,7 @@ function createSandstoneMaps(
   roughnessMap: THREE.CanvasTexture;
   normalMap: THREE.CanvasTexture;
 } {
-  const size = 128;
+  const size = 64;
   const cCan = document.createElement('canvas');
   const rCan = document.createElement('canvas');
   cCan.width = rCan.width = size;
@@ -763,8 +766,8 @@ function createSpinnerSpiralTexture(renderer: THREE.WebGLRenderer): THREE.Canvas
 }
 
 function createCircuitBoardTexture(renderer: THREE.WebGLRenderer): THREE.CanvasTexture {
-  const w = 512;
-  const h = 256;
+  const w = 256;
+  const h = 128;
   const can = document.createElement('canvas');
   can.width = w;
   can.height = h;
@@ -774,19 +777,19 @@ function createCircuitBoardTexture(renderer: THREE.WebGLRenderer): THREE.CanvasT
   ctx.fillRect(0, 0, w, h);
 
   ctx.strokeStyle = '#14b8a6';
-  ctx.lineWidth = 2;
-  for (let x = 28; x < w; x += 28) {
+  ctx.lineWidth = 1.5;
+  for (let x = 14; x < w; x += 14) {
     ctx.beginPath();
-    ctx.moveTo(x, 12);
-    ctx.lineTo(x + 12, 84);
-    ctx.lineTo(x + 12, 244);
+    ctx.moveTo(x, 6);
+    ctx.lineTo(x + 6, 42);
+    ctx.lineTo(x + 6, 122);
     ctx.stroke();
   }
   ctx.fillStyle = '#d9a441';
   for (let i = 0; i < 4; i++) {
-    ctx.fillRect(46 + i * 112, 68, 72, 92);
+    ctx.fillRect(23 + i * 56, 34, 36, 46);
     ctx.fillStyle = '#0b1018';
-    ctx.fillRect(54 + i * 112, 76, 56, 76);
+    ctx.fillRect(27 + i * 56, 38, 28, 38);
     ctx.fillStyle = '#d9a441';
   }
 
@@ -892,7 +895,7 @@ function createVernierRulerTexture(renderer: THREE.WebGLRenderer): THREE.CanvasT
 }
 
 function createOpticalBreadboardTexture(renderer: THREE.WebGLRenderer): THREE.CanvasTexture {
-  const size = 512;
+  const size = 256;
   const can = document.createElement('canvas');
   can.width = can.height = size;
   const ctx = can.getContext('2d')!;
@@ -900,22 +903,20 @@ function createOpticalBreadboardTexture(renderer: THREE.WebGLRenderer): THREE.Ca
   ctx.fillStyle = '#0a0f18';
   ctx.fillRect(0, 0, size, size);
 
-  // Subtle brushed anodized streaks
   ctx.fillStyle = 'rgba(148, 163, 184, 0.035)';
   for (let y = 0; y < size; y += 3) {
     ctx.fillRect(0, y, size, 1);
   }
 
-  // Precision M6 countersunk hole matrix every 32px
-  for (let y = 16; y < size; y += 32) {
-    for (let x = 16; x < size; x += 32) {
+  for (let y = 8; y < size; y += 16) {
+    for (let x = 8; x < size; x += 16) {
       ctx.beginPath();
-      ctx.arc(x, y, 5.2, 0, Math.PI * 2);
+      ctx.arc(x, y, 2.6, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(148, 163, 184, 0.16)';
       ctx.fill();
 
       ctx.beginPath();
-      ctx.arc(x, y, 3.1, 0, Math.PI * 2);
+      ctx.arc(x, y, 1.6, 0, Math.PI * 2);
       ctx.fillStyle = '#030508';
       ctx.fill();
     }
@@ -1406,11 +1407,13 @@ function createRetinaCanvas(
   logicalH: number,
   scale = 2,
 ): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } {
+  // Large 1024px panels already match screen resolution at 1x-1.15x; smaller plaques use 1.5x.
+  const s = logicalW >= 800 ? 1.15 : Math.min(scale, 1.5);
   const canvas = document.createElement('canvas');
-  canvas.width = logicalW * scale;
-  canvas.height = logicalH * scale;
+  canvas.width = Math.round(logicalW * s);
+  canvas.height = Math.round(logicalH * s);
   const ctx = canvas.getContext('2d')!;
-  ctx.scale(scale, scale);
+  ctx.scale(s, s);
   return { canvas, ctx };
 }
 

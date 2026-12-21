@@ -1,11 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {
   ACT_Y,
   applyProfilePatch,
@@ -32,15 +26,11 @@ interface WorldCanvas3DProps {
 const _raycaster = new THREE.Raycaster();
 const _ndc = new THREE.Vector2();
 
-function detectSoftwareWebGL(): boolean {
+function detectSoftwareWebGLFromContext(gl: WebGLRenderingContext | WebGL2RenderingContext): boolean {
   try {
-    const probeCanvas = document.createElement('canvas');
-    const gl = probeCanvas.getContext('webgl2');
-    if (!gl) return true;
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
     const gpu = String(gl.getParameter(param) ?? '');
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
     return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
   } catch {
     return true;
@@ -73,7 +63,6 @@ export function WorldCanvas3D({
     const container = mountRef.current;
     if (!container) return;
 
-    const isSoftwareGl = detectSoftwareWebGL();
     const prefersReducedMotion =
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -81,18 +70,19 @@ export function WorldCanvas3D({
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: !isSoftwareGl,
+        antialias: true,
         powerPreference: 'high-performance',
-        preserveDrawingBuffer: isSoftwareGl,
+        preserveDrawingBuffer: false,
       });
     } catch {
       setWebglError(true);
       return;
     }
+    const isSoftwareGl = detectSoftwareWebGLFromContext(renderer.getContext());
 
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.88;
+    renderer.toneMappingExposure = 0.94;
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.setPixelRatio(
@@ -142,16 +132,16 @@ export function WorldCanvas3D({
       115,
     );
 
-    // Balanced Architectural Studio 3-Point Lighting (moody dark-lab drama)
-    const hemiLight = new THREE.HemisphereLight(0xdce6f2, 0x161b24, 0.14);
+    // Balanced Architectural Studio 3-Point Lighting (uniform exposure across all acts)
+    const hemiLight = new THREE.HemisphereLight(0xdce6f2, 0x1c222d, 0.26);
     scene.add(hemiLight);
 
     const keyLight = new THREE.DirectionalLight(0xfff4e6, 0.92);
     keyLight.position.set(6.5, 9.5, 8.5);
     keyLight.castShadow = !isSoftwareGl;
-    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.mapSize.set(1024, 1024);
     keyLight.shadow.radius = 2.5;
-    keyLight.shadow.blurSamples = 12;
+    keyLight.shadow.blurSamples = 4;
     keyLight.shadow.camera.near = 1;
     keyLight.shadow.camera.far = 25;
     keyLight.shadow.camera.left = -5.8;
@@ -167,16 +157,16 @@ export function WorldCanvas3D({
     rimLight.position.set(-7.5, 5, -6);
     scene.add(rimLight);
 
-    const fillLight = new THREE.DirectionalLight(0xdce8f8, 0.12);
+    const fillLight = new THREE.DirectionalLight(0xdce8f8, 0.22);
     fillLight.position.set(-6.5, 3.2, 8.0);
     scene.add(fillLight);
 
-    const practicalLight = new THREE.PointLight(0xf1f5f9, 0.15, 24, 1.15);
+    const practicalLight = new THREE.PointLight(0xf1f5f9, 0.2, 24, 1.15);
     practicalLight.position.set(0, 3.4, 5.2);
     scene.add(practicalLight);
 
     // Two ceiling fixtures that travel with the camera from room to room.
-    const actLamp: Array<[number, number]> = [[0xdbe8ff, 5], [0xe4ecf4, 5], [0xd8e6f8, 4.5], [0xffbc68, 22], [0xffcf96, 26], [0xffcf96, 20]];
+    const actLamp: Array<[number, number]> = [[0xdbe8ff, 12], [0xe4ecf4, 12], [0xd8e6f8, 12], [0xffdda8, 52], [0xffe2b8, 58], [0xffe4c2, 62]];
     const actYs = [ACT_Y.atelier, ACT_Y.drone, ACT_Y.dna, ACT_Y.empires, ACT_Y.craft, ACT_Y.contact];
     const lampSpots = [-1, 1].map(() => {
       const l = new THREE.SpotLight(0xffffff, 0, 0, 0.95, 1, 2);
@@ -205,128 +195,17 @@ export function WorldCanvas3D({
     }
     scene.add(world.root);
 
-    // Only the storeys near the camera are drawn and shadowed. Boxes are measured with every
-    // mechanism fully deployed so nothing pops out of view during a reveal.
-    world.applyScrollReveals({ atelier: 1, drone: 1, dna: 1, empires: 1, craft: 1, contact: 1 });
-    world.root.updateMatrixWorld(true);
-    const storeys = world.root.children.map((c) => ({ c, box: new THREE.Box3().setFromObject(c) }));
-    world.applyScrollReveals({ atelier: 0, drone: 0, dna: 0, empires: 0, craft: 0, contact: 0 });
+    // Known storey vertical bounds avoid expensive full-scene vertex Box3 traversals at startup.
+    const storeys = world.root.children.map((c) => ({
+      c,
+      minY: c.position.y - 1.6,
+      maxY: c.position.y + 6.4,
+    }));
     const cullStoreys = (camY: number) => {
-      for (const { c, box } of storeys) c.visible = box.max.y > camY - 4.8 && box.min.y < camY + 4.8;
+      for (const { c, minY, maxY } of storeys) c.visible = maxY > camY - 4.8 && minY < camY + 4.8;
     };
 
-    // Subtle Optical Bloom Pass + Hardware MSAA RenderTarget (sharp edges + crisp un-bloomed text)
-    let composer: EffectComposer | null = null;
-    let bloomPass: UnrealBloomPass | null = null;
-    let gtaoPass: GTAOPass | null = null;
-    let msaaTarget: THREE.WebGLRenderTarget | null = null;
-    if (!isSoftwareGl && !prefersReducedMotion) {
-      try {
-        const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-        const samples = renderer.capabilities.maxSamples
-          ? Math.min(2, renderer.capabilities.maxSamples)
-          : 0;
-        msaaTarget = new THREE.WebGLRenderTarget(
-          Math.max(1, Math.floor(window.innerWidth * dpr)),
-          Math.max(1, Math.floor(window.innerHeight * dpr)),
-          {
-            type: THREE.HalfFloatType,
-            samples,
-          },
-        );
-        composer = new EffectComposer(renderer, msaaTarget);
-        composer.setPixelRatio(dpr);
-        composer.setSize(window.innerWidth, window.innerHeight);
-        const renderPass = new RenderPass(scene, camera);
-        bloomPass = new UnrealBloomPass(
-          new THREE.Vector2(window.innerWidth, window.innerHeight),
-          isPortrait ? 0.12 : 0.14,
-          0.4,
-          1.0,
-        );
-        const outputPass = new OutputPass();
-        const filmPass = new ShaderPass({
-          uniforms: {
-            tDiffuse: { value: null },
-            uVignette: { value: 0.18 },
-            uGrain: { value: 0.011 },
-          },
-          vertexShader: /* glsl */ `
-            varying vec2 vUv;
-            void main() {
-              vUv = uv;
-              gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-            }
-          `,
-          fragmentShader: /* glsl */ `
-            uniform sampler2D tDiffuse;
-            uniform float uVignette;
-            uniform float uGrain;
-            varying vec2 vUv;
-            float hash12(vec2 p) {
-              vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-              p3 += dot(p3, p3.yzx + 33.33);
-              return fract((p3.x + p3.y) * p3.z);
-            }
-            void main() {
-              vec4 c = texture2D(tDiffuse, vUv);
-              vec2 d = vUv - 0.5;
-              float vig = 1.0 - smoothstep(0.32, 0.92, dot(d, d) * 2.1) * uVignette;
-              c.rgb *= vig;
-              float g = (hash12(gl_FragCoord.xy) - 0.5) * uGrain;
-              c.rgb = clamp(c.rgb + g, 0.0, 1.0);
-              gl_FragColor = c;
-            }
-          `,
-        });
-        composer.addPass(renderPass);
-        // Half-res screen-space ambient occlusion: ~6x faster while staying smooth & grounded
-        if (!initialMobile) {
-          try {
-            const gtao = new GTAOPass(
-              scene,
-              camera,
-              Math.max(1, Math.floor(window.innerWidth * 0.5)),
-              Math.max(1, Math.floor(window.innerHeight * 0.5)),
-            );
-            gtao.updateGtaoMaterial({
-              radius: 0.38,
-              distanceExponent: 1.4,
-              thickness: 1.25,
-              scale: 1.1,
-              samples: 8,
-              distanceFallOff: 1,
-              screenSpaceRadius: false,
-            });
-            gtao.updatePdMaterial({
-              lumaPhi: 10,
-              depthPhi: 2,
-              normalPhi: 3,
-              radius: 4,
-              rings: 2,
-              samples: 6,
-            });
-            gtao.blendIntensity = 0.88;
-            gtaoPass = gtao;
-            composer.addPass(gtao);
-          } catch {
-            /* AO is optional */
-          }
-        }
-        composer.addPass(bloomPass);
-        composer.addPass(outputPass);
-        composer.addPass(filmPass);
-      } catch {
-        msaaTarget?.dispose();
-        msaaTarget = null;
-        composer = null;
-        bloomPass = null;
-      }
-    }
-
-    if (!isSoftwareGl) {
-      renderer.compile(scene, camera);
-    }
+    // Direct hardware-antialiased rendering avoids compiling 10+ HalfFloat MSAA/Bloom/ShaderPass FBOs on startup.
 
     const readProgress = () =>
       computeScrollProgress(
@@ -353,6 +232,8 @@ export function WorldCanvas3D({
       initPose.cameraTarget.y,
       initPose.cameraTarget.z,
     );
+    // Only render the initial storey on frame 0 so shader compilation finishes fast.
+    cullStoreys(camPos.y);
 
     let lastReportedProgress = -1;
     let lastReportTime = 0;
@@ -364,6 +245,33 @@ export function WorldCanvas3D({
     let lastRaycastTime = 0;
     const animScale = prefersReducedMotion ? 0.45 : 1.0;
 
+    const updateBootLoader = (pct: number, status: string, done = false) => {
+      const el = document.getElementById('boot-loader');
+      if (!el) return;
+      el.classList.add('is-ready');
+      const fill = document.getElementById('boot-fill');
+      const pctEl = document.getElementById('boot-pct');
+      const statusEl = document.getElementById('boot-status');
+      if (fill) fill.style.width = `${pct}%`;
+      if (pctEl) pctEl.textContent = `${pct}%`;
+      if (statusEl) statusEl.textContent = status;
+      if (done) {
+        el.classList.add('is-done');
+        setTimeout(() => el.remove(), 750);
+      }
+    };
+    let loaderFinished = false;
+    let loaderHideTimer = 0;
+    const finishBootLoader = () => {
+      if (loaderFinished || disposed) return;
+      loaderFinished = true;
+      updateBootLoader(100, 'Ready', false);
+      loaderHideTimer = window.setTimeout(() => {
+        if (!disposed) updateBootLoader(100, 'Ready', true);
+      }, 260);
+    };
+    const loaderFallbackTimer = window.setTimeout(finishBootLoader, 3800);
+
     // Load true Radiance (.hdr) equirectangular reflections + Nano Banana photographic PBR textures
     const photoLoader = loadPhotoAssets(renderer, (pack) => {
       if (disposed) {
@@ -372,24 +280,29 @@ export function WorldCanvas3D({
       }
       photoPack = pack;
       world.applyPhotoAssets(pack);
-      activeEnvKind = 'fallback';
+      if (pack.envStudioLab || pack.envWarmTemple) activeEnvKind = 'fallback';
       applyScenePose(0);
+      renderFrame();
+      finishBootLoader();
     });
 
-    // Re-render retina Canvas2D textures cleanly once Google Fonts finish loading
+    // Re-render plaque Canvas2D textures lazily once Google Fonts finish loading.
     if (typeof document !== 'undefined' && document.fonts?.ready) {
       document.fonts.ready.then(() => {
         if (disposed) return;
-        world.rebuildTextures(data);
+        const run = () => {
+          if (!disposed) world.rebuildTextures(data);
+        };
+        if ('requestIdleCallback' in window) {
+          (window as unknown as { requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => void }).requestIdleCallback(run, { timeout: 1200 });
+        } else {
+          setTimeout(run, 250);
+        }
       });
     }
 
     function renderFrame() {
-      if (composer) {
-        composer.render();
-      } else {
-        renderer.render(scene, camera);
-      }
+      renderer.render(scene, camera);
     }
 
     function applyScenePose(dt: number): void {
@@ -422,18 +335,17 @@ export function WorldCanvas3D({
         let k = 0;
         for (let i = 1; i < actYs.length; i++) if (Math.abs(actYs[i] + 2 - camPos.y) < Math.abs(actYs[k] + 2 - camPos.y)) k = i;
         if (photoPack) {
-          const wantWarm = k >= 3;
-          const wantKind = wantWarm ? 'warm' : 'studio';
-          if (activeEnvKind !== wantKind) {
-            const nextEnv = wantWarm
-              ? photoPack.envWarmTemple ?? photoPack.envStudioLab
-              : photoPack.envStudioLab ?? photoPack.envWarmTemple;
-            if (nextEnv) {
-              scene.environment = nextEnv;
-              scene.environmentIntensity = wantWarm ? 0.86 : 0.46;
-              activeEnvKind = wantKind;
-            }
+          // Keep the bright, crisp studio HDRI across all 6 rooms so scrolling never snaps to a dimmer environment map.
+          const baseEnv = photoPack.envStudioLab ?? photoPack.envWarmTemple;
+          if (baseEnv && activeEnvKind !== 'studio') {
+            scene.environment = baseEnv;
+            activeEnvKind = 'studio';
           }
+          const wantWarm = k >= 3;
+          scene.environmentIntensity += ((wantWarm ? 1.12 : 0.72) - scene.environmentIntensity) * 0.08;
+          hemiLight.intensity += ((wantWarm ? 0.56 : 0.26) - hemiLight.intensity) * 0.08;
+          fillLight.intensity += ((wantWarm ? 0.48 : 0.22) - fillLight.intensity) * 0.08;
+          keyLight.intensity += ((wantWarm ? 1.18 : 0.92) - keyLight.intensity) * 0.08;
         }
         const lx = useMobileFraming ? 1.9 : 4.15;
         lampSpots.forEach((l, i) => {
@@ -649,15 +561,6 @@ export function WorldCanvas3D({
       renderer.setSize(window.innerWidth, window.innerHeight);
       const dpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
       renderer.setPixelRatio(dpr);
-      if (composer) {
-        composer.setPixelRatio(dpr);
-        composer.setSize(window.innerWidth, window.innerHeight);
-        bloomPass?.resolution.set(window.innerWidth, window.innerHeight);
-        gtaoPass?.setSize(
-          Math.max(1, Math.floor(window.innerWidth * 0.5)),
-          Math.max(1, Math.floor(window.innerHeight * 0.5)),
-        );
-      }
       targetProgress = readProgress();
       reportProgress(targetProgress, true);
     };
@@ -672,10 +575,13 @@ export function WorldCanvas3D({
     applyScenePose(0);
     renderFrame();
     reportProgress(targetProgress, true);
+    updateBootLoader(84, 'Calibrating PBR lighting');
     frameId = requestAnimationFrame(loop);
 
     return () => {
       disposed = true;
+      window.clearTimeout(loaderFallbackTimer);
+      window.clearTimeout(loaderHideTimer);
       cancelAnimationFrame(frameId);
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('pointermove', onPointerMove);
@@ -688,8 +594,6 @@ export function WorldCanvas3D({
         'webglcontextrestored',
         handleContextRestored,
       );
-      msaaTarget?.dispose();
-      composer?.dispose();
       photoLoader.cancel();
       photoPack?.dispose();
       world.dispose();

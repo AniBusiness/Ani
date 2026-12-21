@@ -14,7 +14,7 @@ import { applyPhotoPbrToPack, applyVertexAmbientOcclusion, createAcademicColumnF
 function bevelBox(w: number, h: number, d: number, radius = 0.014): THREE.BufferGeometry {
   const m = Math.min(Math.abs(w), Math.abs(h), Math.abs(d));
   const r = Math.max(0.0015, Math.min(radius, m * 0.42));
-  return new RoundedBoxGeometry(w, h, d, 3, r);
+  return new RoundedBoxGeometry(w, h, d, 1, r);
 }
 
 export type InteractiveAction =
@@ -365,7 +365,7 @@ export function buildDiegeticWorld(
         bevelBox(0.22, 0.18, 5.4),
         matDarkSlate,
       );
-      cross.position.set(gx, -0.11, 0);
+      cross.position.set(gx, -0.118, 0);
       g.add(cross);
     }
 
@@ -472,7 +472,7 @@ export function buildDiegeticWorld(
     const halfBB = bbW * 0.5;
 
     const bench = new THREE.Mesh(
-      new RoundedBoxGeometry(bbW, 0.26, 5.4, 3, 0.04),
+      new RoundedBoxGeometry(bbW, 0.26, 5.4, 1, 0.04),
       matBreadboard,
     );
     bench.position.y = -0.13;
@@ -740,7 +740,7 @@ export function buildDiegeticWorld(
   caliperGroup.add(caliperModel);
 
   const caliperCard = new THREE.Mesh(
-    new RoundedBoxGeometry(2.5, 1.0, 0.03, 3, 0.012),
+    new RoundedBoxGeometry(2.5, 1.0, 0.03, 1, 0.012),
     velvet,
   );
   caliperCard.rotation.x = -1.2;
@@ -1279,7 +1279,7 @@ export function buildDiegeticWorld(
 
   const craftMidY = craftPanelH * 0.5 + 0.03;
   const wedgeHousing = new THREE.Mesh(
-    new RoundedBoxGeometry(craftPanelW + 0.14, craftPanelH + 0.12, 0.36, 3, 0.03),
+    new RoundedBoxGeometry(craftPanelW + 0.14, craftPanelH + 0.12, 0.36, 1, 0.03),
     matCarbon,
   );
   wedgeHousing.position.y = craftMidY;
