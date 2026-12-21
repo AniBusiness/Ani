@@ -25,11 +25,82 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
+      rel="preload"
+      as="style"
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+Devanagari:wght@500;600&family=Space+Grotesk:wght@500;600;700&display=swap"
+    />
+    <link
       href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+Devanagari:wght@500;600&family=Space+Grotesk:wght@500;600;700&display=swap"
       rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
     />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+Devanagari:wght@500;600&family=Space+Grotesk:wght@500;600;700&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
+    <style>
+      html,body{background:#060910;margin:0}
+      #boot-loader{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 46%,#0e1624 0%,#070b12 52%,#04060b 100%);color:#eef2f7;font-family:"IBM Plex Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;transition:opacity .65s cubic-bezier(.22,1,.36,1),transform .75s cubic-bezier(.22,1,.36,1);overflow:hidden}
+      #boot-loader::before{content:"";position:absolute;inset:0;background-image:linear-gradient(rgba(148,163,184,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(148,163,184,.045) 1px,transparent 1px);background-size:64px 64px;mask-image:radial-gradient(circle at 50% 50%,#000 0%,transparent 72%);-webkit-mask-image:radial-gradient(circle at 50% 50%,#000 0%,transparent 72%);pointer-events:none}
+      #boot-loader.is-done{opacity:0;transform:scale(1.02);pointer-events:none}
+      .bl-corner{position:fixed;font:500 10px/1 "JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.22em;color:rgba(148,163,184,.5);text-transform:uppercase}
+      .bl-tl{top:24px;left:28px}.bl-tr{top:24px;right:28px}.bl-bl{bottom:24px;left:28px}.bl-br{bottom:24px;right:28px}
+      .bl-reticle{position:relative;width:112px;height:112px;margin-bottom:28px}
+      .bl-reticle svg{width:100%;height:100%;display:block}
+      .bl-spin-cw{transform-origin:56px 56px;animation:bl-rot 7s linear infinite}
+      .bl-spin-ccw{transform-origin:56px 56px;animation:bl-rot-r 11s linear infinite}
+      .bl-pulse{transform-origin:56px 56px;animation:bl-pulse 2.2s ease-in-out infinite}
+      .bl-name{font:600 clamp(20px,3.2vw,30px)/1.1 "Space Grotesk",-apple-system,BlinkMacSystemFont,sans-serif;letter-spacing:.22em;text-transform:uppercase;color:#f1f5f9;margin:0 0 28px;text-align:center;padding-left:.22em}
+      .bl-rail{position:relative;width:min(280px,72vw);height:2px;background:rgba(148,163,184,.16);overflow:hidden;border-radius:2px}
+      .bl-fill{height:100%;width:12%;background:linear-gradient(90deg,#1d4ed8,#5ab9fc 70%,#e0f2fe);box-shadow:0 0 14px rgba(90,185,252,.65);transition:width .5s cubic-bezier(.22,1,.36,1);animation:bl-boot 2.6s cubic-bezier(.22,1,.36,1) forwards}
+      #boot-loader.is-ready .bl-fill{animation:none}
+      .bl-meta{display:flex;align-items:center;justify-content:space-between;width:min(280px,72vw);margin-top:12px;font:500 10px/1 "JetBrains Mono",ui-monospace,monospace;letter-spacing:.18em;color:rgba(203,213,225,.68);text-transform:uppercase}
+      #boot-pct{color:#5ab9fc;font-variant-numeric:tabular-nums}
+      @keyframes bl-rot{to{transform:rotate(360deg)}}
+      @keyframes bl-rot-r{to{transform:rotate(-360deg)}}
+      @keyframes bl-pulse{0%,100%{opacity:.55;transform:scale(.9)}50%{opacity:1;transform:scale(1.12)}}
+      @keyframes bl-boot{0%{width:8%}45%{width:38%}100%{width:58%}}
+      @media(prefers-reduced-motion:reduce){.bl-spin-cw,.bl-spin-ccw,.bl-pulse{animation:none}}
+    </style>
   </head>
   <body>
+    <div id="boot-loader" role="status" aria-live="polite" aria-label="Loading 3D portfolio">
+      <div class="bl-corner bl-tl">SYS · WEBGL2</div>
+      <div class="bl-corner bl-tr">06 ACTS</div>
+      <div class="bl-reticle" aria-hidden="true">
+        <svg viewBox="0 0 112 112" fill="none">
+          <circle cx="56" cy="56" r="50" stroke="rgba(148,163,184,0.18)" stroke-width="1"/>
+          <g class="bl-spin-cw">
+            <circle cx="56" cy="56" r="46" stroke="url(#bl-g)" stroke-width="1.6" stroke-dasharray="68 220" stroke-linecap="round"/>
+            <circle cx="56" cy="10" r="2" fill="#5ab9fc"/>
+          </g>
+          <g class="bl-spin-ccw">
+            <circle cx="56" cy="56" r="34" stroke="rgba(217,164,65,0.48)" stroke-width="1.2" stroke-dasharray="28 32 10 44" stroke-linecap="round"/>
+            <line x1="56" y1="16" x2="56" y2="23" stroke="rgba(203,213,225,0.45)" stroke-width="1"/>
+            <line x1="56" y1="89" x2="56" y2="96" stroke="rgba(203,213,225,0.45)" stroke-width="1"/>
+            <line x1="16" y1="56" x2="23" y2="56" stroke="rgba(203,213,225,0.45)" stroke-width="1"/>
+            <line x1="89" y1="56" x2="96" y2="56" stroke="rgba(203,213,225,0.45)" stroke-width="1"/>
+          </g>
+          <line x1="56" y1="44" x2="56" y2="68" stroke="rgba(90,185,252,0.4)" stroke-width="0.9"/>
+          <line x1="44" y1="56" x2="68" y2="56" stroke="rgba(90,185,252,0.4)" stroke-width="0.9"/>
+          <circle class="bl-pulse" cx="56" cy="56" r="4.2" fill="#5ab9fc"/>
+          <defs>
+            <linearGradient id="bl-g" x1="10" y1="10" x2="102" y2="102" gradientUnits="userSpaceOnUse">
+              <stop offset="0" stop-color="#5ab9fc"/>
+              <stop offset="1" stop-color="#d9a441"/>
+            </linearGradient>
+          </defs>
+        </svg>
+      </div>
+      <div class="bl-name">Ani Kakarlapudi</div>
+      <div class="bl-rail"><div class="bl-fill" id="boot-fill"></div></div>
+      <div class="bl-meta"><span id="boot-status">Initializing engine</span><span id="boot-pct">12%</span></div>
+      <div class="bl-corner bl-bl">MECH · AI · ML</div>
+      <div class="bl-corner bl-br">STUDIO CALIBRATION</div>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

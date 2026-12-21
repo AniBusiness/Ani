@@ -20,7 +20,7 @@ const V3 = (x = 0, y = 0, z = 0): THREE.Vector3 => new THREE.Vector3(x, y, z);
 
 function bev(w: number, h: number, d: number, r = 0.008): THREE.BufferGeometry {
   const m = Math.min(Math.abs(w), Math.abs(h), Math.abs(d));
-  return new RoundedBoxGeometry(w, h, d, 3, Math.max(0.001, Math.min(r, m * 0.42)));
+  return new RoundedBoxGeometry(w, h, d, 1, Math.max(0.001, Math.min(r, m * 0.42)));
 }
 
 /** Mesh with position, added to a parent in one call. */
@@ -38,17 +38,20 @@ function put(
   return m;
 }
 
-/** Lathe-turned part from [radius, height] pairs. Hard corners stay crisp, curves stay smooth. */
-function turned(profile: Array<[number, number]>, segments = 64): THREE.BufferGeometry {
+/** Lathe-turned part from [radius, height] pairs. Fast normals for simple/small parts. */
+function turned(profile: Array<[number, number]>, segments = 32): THREE.BufferGeometry {
+  const seg = Math.min(segments, 32);
   const g = new THREE.LatheGeometry(
     profile.map(([r, y]) => new THREE.Vector2(r, y)),
-    segments,
+    seg,
   );
-  return toCreasedNormals(g, Math.PI / 5.5);
+  if (seg > 20 && profile.length > 8) return toCreasedNormals(g, Math.PI / 5.5);
+  g.computeVertexNormals();
+  return g;
 }
 
-function cyl(rTop: number, rBot: number, h: number, seg = 48): THREE.BufferGeometry {
-  return new THREE.CylinderGeometry(rTop, rBot, h, seg);
+function cyl(rTop: number, rBot: number, h: number, seg = 24): THREE.BufferGeometry {
+  return new THREE.CylinderGeometry(rTop, rBot, h, Math.min(seg, 28));
 }
 
 /** Cylinder spanning two points. */
@@ -142,6 +145,7 @@ function knurl(
 function mergeStatic(group: THREE.Group, keep: THREE.Object3D[] = []): THREE.Group {
   group.updateMatrixWorld(true);
   const inv = group.matrixWorld.clone().invert();
+  const tmpMat = new THREE.Matrix4();
   const buckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
   const gone: THREE.Mesh[] = [];
   const skip = new Set<THREE.Object3D>();
@@ -155,7 +159,8 @@ function mergeStatic(group: THREE.Group, keep: THREE.Object3D[] = []): THREE.Gro
       if (name !== 'position' && name !== 'normal' && name !== 'uv' && name !== 'color') g.deleteAttribute(name);
     }
     if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
-    g.applyMatrix4(inv.clone().multiply(mesh.matrixWorld));
+    tmpMat.multiplyMatrices(inv, mesh.matrixWorld);
+    g.applyMatrix4(tmpMat);
     const list = buckets.get(mesh.material) ?? [];
     list.push(g);
     buckets.set(mesh.material, list);
@@ -243,7 +248,7 @@ export const { createLoftedBladeGeometry, buildTurbofan, buildVernierCaliper, bu
 
 function bevel(w: number, h: number, d: number, radius = 0.006): THREE.BufferGeometry {
   const m = Math.min(Math.abs(w), Math.abs(h), Math.abs(d));
-  return new RoundedBoxGeometry(w, h, d, 3, Math.max(0.001, Math.min(radius, m * 0.42)));
+  return new RoundedBoxGeometry(w, h, d, 1, Math.max(0.001, Math.min(radius, m * 0.42)));
 }
 
 function doubleSided<T extends THREE.Material>(m: T): T {
@@ -264,8 +269,8 @@ function doubleSided<T extends THREE.Material>(m: T): T {
 
 function createLoftedBladeGeometry(
   spec: BladeSpec,
-  spanSegments = 22,
-  chordSegments = 40,
+  spanSegments = 12,
+  chordSegments = 20,
 ): THREE.BufferGeometry {
   const ringSize = chordSegments * 2;
   const positions: number[] = [];
@@ -964,8 +969,8 @@ function bandRingGeometry(rOut: number, rIn: number, depth: number): THREE.Extru
     bevelEnabled: true,
     bevelThickness: Math.min(0.006, depth * 0.2),
     bevelSize: Math.min(0.006, (rOut - rIn) * 0.2),
-    bevelSegments: 4,
-    curveSegments: 160,
+    bevelSegments: 2,
+    curveSegments: 72,
   });
   geo.translate(0, 0, -depth / 2);
   return geo;
@@ -1297,7 +1302,7 @@ let treadNormalCache: THREE.CanvasTexture | null = null;
 /** Diamond tread-plate normal map: alternating 45-degree lozenge lugs. */
 function createTreadPlateNormal(): THREE.CanvasTexture {
   if (treadNormalCache) return treadNormalCache;
-  const N = 256;
+  const N = 64;
   const heights = new Float32Array(N * N);
   const smooth = (a: number, b: number, x: number) => {
     const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -1610,7 +1615,8 @@ function createConcreteWallMaps(renderer: THREE.WebGLRenderer): {
   roughnessMap: THREE.CanvasTexture;
   normalMap: THREE.CanvasTexture;
 } {
-  const N = 1024;
+  // Lightweight initial placeholder; overwritten asynchronously by concrete_formed PBR JPGs.
+  const N = 64;
   const heights = new Float32Array(N * N);
   const colorCan = document.createElement('canvas');
   const roughCan = document.createElement('canvas');
@@ -1722,15 +1728,17 @@ function createConcreteWallMaps(renderer: THREE.WebGLRenderer): {
 /** Diamond tread-plate steel floor material, tiled to the given world size. */
 function createTreadPlateMaterial(width: number, depth: number): THREE.MeshPhysicalMaterial {
   const n = createTreadPlateNormal().clone();
-  n.repeat.set(width / 0.07, depth / 0.07);
+  n.repeat.set(width / 0.14, depth / 0.14);
+  n.anisotropy = 8;
+  n.minFilter = THREE.LinearMipmapLinearFilter;
   n.needsUpdate = true;
   return new THREE.MeshPhysicalMaterial({
     color: 0x69727c,
-    metalness: 0.85,
-    roughness: 0.4,
+    metalness: 0.82,
+    roughness: 0.56,
     normalMap: n,
-    normalScale: new THREE.Vector2(1.0, 1.0),
-    envMapIntensity: 2.0,
+    normalScale: new THREE.Vector2(0.38, 0.38),
+    envMapIntensity: 1.1,
   });
 }
 return { createLoftedBladeGeometry, buildTurbofan, buildVernierCaliper, buildGimbalGyroscope, buildLidarSensor, buildVaultDoorLeaf, createConcreteWallMaps, createTreadPlateMaterial };
@@ -1762,7 +1770,8 @@ const fbm = (x: number, y: number, s: number, o = 5) => {
  * mat.userData.panel = panel size in metres so walls can set matching repeats.
  */
 function buildFormedConcrete(renderer: THREE.WebGLRenderer, tint = 0xffffff, slab = false): THREE.MeshStandardMaterial {
-  const W = 1024, H = 512, ppm = W / 2.4;
+  // Lightweight initial placeholder; overwritten asynchronously by concrete PBR JPGs.
+  const W = 64, H = 32, ppm = W / 2.4;
   const col = new Uint8ClampedArray(W * H * 4), rough = new Uint8ClampedArray(W * H * 4), hgt = new Float32Array(W * H);
   const ties: [number, number, boolean][] = [];
   if (!slab) for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) ties.push([(0.3 + i * 0.6) * ppm, (0.3 + j * 0.6) * ppm, h2(i, j, 3) > 0.55]);
@@ -1819,10 +1828,10 @@ function buildFormedConcrete(renderer: THREE.WebGLRenderer, tint = 0xffffff, sla
 
 /** Painted cast-iron / machined steel finish with fine orange-peel texture. */
 function buildPaintedSteel(renderer: THREE.WebGLRenderer, color = 0x2a3036): THREE.MeshPhysicalMaterial {
-  const N = 256, d = new Uint8ClampedArray(N * N * 4), hh = new Float32Array(N * N);
+  const N = 64, d = new Uint8ClampedArray(N * N * 4), hh = new Float32Array(N * N);
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const a = (x / N) * 6.2832, b = (y / N) * 6.2832;
-    hh[y * N + x] = fbm(Math.cos(a) * 9 + Math.cos(b) * 9, Math.sin(a) * 9 + Math.sin(b) * 9, 3, 3) + h2(x, y, 2) * 0.12;
+    hh[y * N + x] = fbm(Math.cos(a) * 9 + Math.cos(b) * 9, Math.sin(a) * 9 + Math.sin(b) * 9, 3, 2) + h2(x, y, 2) * 0.12;
   }
   const at = (x: number, y: number) => hh[((y + N) % N) * N + ((x + N) % N)];
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
@@ -3152,7 +3161,7 @@ export const { createGalvanizedMaterial, buildLatticeTower, buildInsulatorString
 
 function rbox(w: number, h: number, d: number, radius = 0.006): THREE.BufferGeometry {
   const m = Math.min(Math.abs(w), Math.abs(h), Math.abs(d));
-  return new RoundedBoxGeometry(w, h, d, 3, Math.max(0.001, Math.min(radius, m * 0.42)));
+  return new RoundedBoxGeometry(w, h, d, 1, Math.max(0.001, Math.min(radius, m * 0.42)));
 }
 
 function createGalvanizedMaterial(mat: PbrMaterialPack): THREE.MeshPhysicalMaterial {
@@ -3493,7 +3502,7 @@ let strandNormalCache: THREE.CanvasTexture | null = null;
 
 function createStrandNormal(): THREE.CanvasTexture {
   if (strandNormalCache) return strandNormalCache;
-  const N = 256;
+  const N = 64;
   const heights = new Float32Array(N * N);
   for (let y = 0; y < N; y++) {
     for (let x = 0; x < N; x++) {
@@ -3646,7 +3655,7 @@ function buildInspectionDrone(mat: PbrMaterialPack): DroneParts {
   });
 
   // --- Fuselage ---
-  const upper = new THREE.Mesh(new RoundedBoxGeometry(0.46, 0.12, 0.42, 8, 0.055), shell);
+  const upper = new THREE.Mesh(new RoundedBoxGeometry(0.46, 0.12, 0.42, 2, 0.055), shell);
   upper.position.y = 0.05;
   const dome = new THREE.Mesh(
     new THREE.SphereGeometry(0.17, 48, 24, 0, Math.PI * 2, 0, Math.PI / 2),
@@ -3654,7 +3663,7 @@ function buildInspectionDrone(mat: PbrMaterialPack): DroneParts {
   );
   dome.scale.set(1.05, 0.5, 1.1);
   dome.position.y = 0.105;
-  const lower = new THREE.Mesh(new RoundedBoxGeometry(0.42, 0.1, 0.38, 6, 0.04), graphite);
+  const lower = new THREE.Mesh(new RoundedBoxGeometry(0.42, 0.1, 0.38, 2, 0.04), graphite);
   lower.position.y = -0.055;
   const seam = new THREE.Mesh(rbox(0.47, 0.006, 0.43, 0.002), rubber);
   seam.position.y = -0.012;
@@ -3668,7 +3677,7 @@ function buildInspectionDrone(mat: PbrMaterialPack): DroneParts {
     }
   });
   // Battery pack with latches
-  const battery = new THREE.Mesh(new RoundedBoxGeometry(0.4, 0.09, 0.3, 4, 0.03), rubber);
+  const battery = new THREE.Mesh(new RoundedBoxGeometry(0.4, 0.09, 0.3, 2, 0.03), rubber);
   battery.position.y = -0.14;
   const batteryLabel = new THREE.Mesh(
     rbox(0.2, 0.004, 0.12, 0.001),
@@ -3826,7 +3835,7 @@ function buildInspectionDrone(mat: PbrMaterialPack): DroneParts {
     fork.position.set(gx, -0.04, 0);
     gimbal.add(fork);
   });
-  const camBody = new THREE.Mesh(new RoundedBoxGeometry(0.09, 0.08, 0.1, 4, 0.02), graphite);
+  const camBody = new THREE.Mesh(new RoundedBoxGeometry(0.09, 0.08, 0.1, 2, 0.02), graphite);
   camBody.position.set(0, -0.05, 0.015);
   const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.038, 0.05, 48), anodized);
   barrel.rotation.x = Math.PI / 2;
@@ -4020,7 +4029,7 @@ function buildPowerTransformer(mat: PbrMaterialPack): TransformerParts {
   const tankW = 1.26;
   const tankH = 0.56;
   const tankD = 0.5;
-  const tank = new THREE.Mesh(new RoundedBoxGeometry(tankW, tankH, tankD, 6, 0.035), paint);
+  const tank = new THREE.Mesh(new RoundedBoxGeometry(tankW, tankH, tankD, 2, 0.035), paint);
   tank.position.y = 0.05 + tankH / 2;
   group.add(tank);
   // Welded seam band and cover plate with bolts
@@ -4447,7 +4456,7 @@ const rnd = (n: number) => {
 
 /** Tileable grain: layered value noise, optionally stretched into wood or brushed streaks. */
 function grain(renderer: THREE.WebGLRenderer, sx: number, sy: number, contrast: number, speck = 0): THREE.CanvasTexture {
-  const N = 256;
+  const N = 64;
   const can = document.createElement('canvas');
   can.width = can.height = N;
   const ctx = can.getContext('2d')!;
@@ -4466,7 +4475,7 @@ function grain(renderer: THREE.WebGLRenderer, sx: number, sy: number, contrast: 
     for (let x = 0; x < N; x++) {
       let n = 0;
       let a = 0.5;
-      for (let o = 0; o < 5; o++) {
+      for (let o = 0; o < 3; o++) {
         const px = sx << o;
         const py = sy << o;
         n += a * noise((x / N) * px, (y / N) * py, px, py, o * 977);
@@ -4495,7 +4504,7 @@ type Lamp = [number, number];
 
 /** Bakes corner occlusion and lamp pools into a wall's vertices. */
 function shaded(w: number, h: number, lamps: Lamp[] = []): THREE.PlaneGeometry {
-  const g = new THREE.PlaneGeometry(w, h, 16, 12);
+  const g = new THREE.PlaneGeometry(w, h, 8, 6);
   const p = g.attributes.position;
   const col = new Float32Array(p.count * 3);
   for (let i = 0; i < p.count; i++) {
@@ -4508,13 +4517,13 @@ function shaded(w: number, h: number, lamps: Lamp[] = []): THREE.PlaneGeometry {
 
 function wallLight(x: number, y: number, w: number, h: number, lamps: Lamp[]): number {
   const edge = Math.min(w / 2 - Math.abs(x), y + h / 2, h / 2 - y);
-  let k = 0.22 + 0.18 * Math.min(1, Math.max(0, edge / 1.5));
+  let k = 0.32 + 0.18 * Math.min(1, Math.max(0, edge / 1.5));
   lamps.forEach(([lx, ly]) => {
     const dy = ly - y;
     const spread = 0.55 + Math.max(0, dy) * 0.58;
-    if (dy > -0.3) k += 0.34 * Math.exp(-(((x - lx) / spread) ** 2)) * Math.exp(-dy * 0.32);
+    if (dy > -0.3) k += 0.32 * Math.exp(-(((x - lx) / spread) ** 2)) * Math.exp(-dy * 0.32);
   });
-  return Math.min(0.78, k);
+  return Math.min(0.82, k);
 }
 
 function noCast<T extends THREE.Object3D>(o: T): T {
@@ -4574,7 +4583,7 @@ function buildRooms(
   const wood = keep(grain(renderer, 2, 40, 1.0));
   const brushed = keep(grain(renderer, 1, 64, 0.35));
   const tilePack = (() => {
-    const S = 512;
+    const S = 128;
     const c = document.createElement('canvas');
     const nCan = document.createElement('canvas');
     const rCan = document.createElement('canvas');
@@ -4682,7 +4691,7 @@ function buildRooms(
 
   /** Floor boards / tiles laid individually, with per-piece tone. */
   const laid = (g: THREE.Group, mat: THREE.MeshStandardMaterial, pw: number, pd: number, gap: number, tone: number, stagger: boolean) => {
-    put(g, new THREE.PlaneGeometry(W, D), std(0x14100d, 0.95), 0, floor - 0.008, back + D / 2).rotation.x = -Math.PI / 2;
+    put(g, new THREE.PlaneGeometry(W, D), std(0x14100d, 0.95), 0, floor - 0.042, back + D / 2).rotation.x = -Math.PI / 2;
     const ms: THREE.Matrix4[] = [];
     for (let r = 0, z = back + pd / 2; z < front; z += pd, r++) {
       const off = stagger ? rnd(r * 3.3) * pw : 0;
@@ -4722,7 +4731,7 @@ function buildRooms(
           const i = ms.length;
           ms.push(mtx(V3(at.x + c * cy, y, at.z + c * sy), new THREE.Euler((rnd(i) - 0.5) * 0.015, ry, 0), V3(b - a - joint, 1, 1 + rnd(i * 3) * 0.35)));
           const col = new THREE.Color(hues[Math.floor(rnd(i * 9.1) * hues.length)]);
-          col.multiplyScalar((0.86 + rnd(i * 2.3) * 0.28) * wallLight(side ? 0 : c, y - midY, len, H, side ? [] : lamps));
+          col.multiplyScalar((0.92 + rnd(i * 2.3) * 0.22) * Math.max(0.58, wallLight(side ? 0 : c, y - midY, len, H, side ? [] : lamps)));
           cols.push(col);
         }
       }
@@ -4741,18 +4750,20 @@ function buildRooms(
   bindPhoto((assets, reg) => {
     if (!assets.concreteFormed) return;
     applyPbrSet(slabMat, assets.concreteFormed, 3, 1.5, 1.05, reg, { keepColor: true, roughness: 0.96 });
-    slabMat.color.setHex(0x2c2e32);
+    slabMat.color.setHex(0x464a50);
     slabMat.needsUpdate = true;
   });
   const gap = Math.abs(levels.atelier - levels.drone);
   const slabH = gap - H;
+  const slabTemplate = new THREE.Group();
+  put(slabTemplate, bev(W + 0.5, slabH / 2 - 0.02, D + 0.15, 0.02), slabMat, 0, floor - slabH / 4 - 0.05, back + D / 2);
+  put(slabTemplate, bev(W + 0.5, slabH / 2 - 0.02, D + 0.15, 0.02), slabMat, 0, ceil + slabH / 4, back + D / 2);
+  [-1, 1].forEach((s) => put(slabTemplate, bev(0.25, H + 0.1, D + 0.15, 0.02), slabMat, s * (halfW + 0.14), midY, back + D / 2));
+  noCast(mergeStatic(slabTemplate));
   Object.values(levels).forEach((y) => {
-    const g = new THREE.Group();
+    const g = slabTemplate.clone();
     g.position.y = y;
-    put(g, bev(W + 0.5, slabH / 2 - 0.02, D + 0.15, 0.02), slabMat, 0, floor - slabH / 4 - 0.05, back + D / 2);
-    put(g, bev(W + 0.5, slabH / 2 - 0.02, D + 0.15, 0.02), slabMat, 0, ceil + slabH / 4, back + D / 2);
-    [-1, 1].forEach((s) => put(g, bev(0.25, H + 0.1, D + 0.15, 0.02), slabMat, s * (halfW + 0.14), midY, back + D / 2));
-    root.add(noCast(mergeStatic(g)));
+    root.add(g);
   });
 
   const room = (y: number) => {
@@ -4760,6 +4771,30 @@ function buildRooms(
     g.position.y = y;
     root.add(g);
     return g;
+  };
+  let latestAssets: PhotoAssetPack | null = null;
+  let latestRegistry: THREE.Texture[] | null = null;
+  const deferredRooms: Array<() => void> = [];
+  const deferRoom = (y: number, build: (g: THREE.Group, bind: typeof bindPhoto) => void) => {
+    const g = room(y);
+    deferredRooms.push(() => {
+      const localBinders: Array<(assets: PhotoAssetPack, registry: THREE.Texture[]) => void> = [];
+      const localBind = (fn: (assets: PhotoAssetPack, registry: THREE.Texture[]) => void) => {
+        localBinders.push(fn);
+        photoBinders.push(fn);
+      };
+      build(g, localBind);
+      if (latestAssets && latestRegistry) {
+        localBinders.forEach((fn) => fn(latestAssets!, latestRegistry!));
+      }
+      noCast(mergeStatic(g));
+      g.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) {
+          o.receiveShadow = true;
+          o.castShadow = false;
+        }
+      });
+    });
   };
 
   /* ---------------- luminaires ---------------- */
@@ -4823,15 +4858,15 @@ function buildRooms(
       if (assets.concreteFormed) {
         applyPbrSet(backWallM, assets.concreteFormed, 2.2, 1.35, 1.15, reg, { keepColor: true, roughness: 0.96 });
         applyPbrSet(sideWallM, assets.concreteFormed, 1.1, 1.35, 1.15, reg, { keepColor: true, roughness: 0.96 });
-        backWallM.color.setHex(0x32363c);
-        sideWallM.color.setHex(0x32363c);
-        backWallM.envMapIntensity = 0.3;
-        sideWallM.envMapIntensity = 0.3;
+        backWallM.color.setHex(0x646a72);
+        sideWallM.color.setHex(0x646a72);
+        backWallM.envMapIntensity = 0.55;
+        sideWallM.envMapIntensity = 0.55;
       }
       if (assets.concreteFloor) {
         applyPbrSet(floorMat, assets.concreteFloor, 3.2, 1.8, 0.9, reg, { keepColor: true, roughness: 0.95 });
-        floorMat.color.setHex(0x2c3036);
-        floorMat.envMapIntensity = 0.36;
+        floorMat.color.setHex(0x585e66);
+        floorMat.envMapIntensity = 0.55;
       }
     });
     put(g, new THREE.PlaneGeometry(W, D), floorMat, 0, floor - 0.005, back + D / 2).rotation.x = -Math.PI / 2;
@@ -4882,9 +4917,8 @@ function buildRooms(
     noCast(mergeStatic(g));
   }
 
-  /* ---------------- 2. high-voltage test hall ---------------- */
-  {
-    const g = room(levels.drone);
+  /* ---------------- 2. high-voltage test hall (deferred) ---------------- */
+  deferRoom(levels.drone, (g, bindPhoto) => {
     const lamps: Lamp[] = [[-lx, 4.3 - midY], [lx, 4.3 - midY]];
     const hvWall = vshade(std(0x525a62, 0.56, 0.48, brushed, [8, 1]));
     walls(g, hvWall, lamps);
@@ -4903,18 +4937,18 @@ function buildRooms(
     bindPhoto((assets, reg) => {
       if (assets.galvanizedSteel) {
         applyPbrSet(hvWall, assets.galvanizedSteel, 5, 3, 0.75, reg, { keepColor: true, roughness: 0.95 });
-        hvWall.color.setHex(0x22272e);
-        hvWall.metalness = 0.6;
-        hvWall.envMapIntensity = 0.38;
+        hvWall.color.setHex(0x565e68);
+        hvWall.metalness = 0.52;
+        hvWall.envMapIntensity = 0.55;
         applyPbrSet(rib, assets.galvanizedSteel, 0.5, 4, 0.65, reg, { keepColor: true, roughness: 0.88 });
-        rib.color.setHex(0x454c54);
-        rib.metalness = 0.82;
-        rib.envMapIntensity = 0.54;
+        rib.color.setHex(0x6e7680);
+        rib.metalness = 0.78;
+        rib.envMapIntensity = 0.68;
       }
       if (assets.concreteFloor) {
         applyPbrSet(hvFloor, assets.concreteFloor, 1.5, 1.0, 0.95, reg, { keepColor: true, roughness: 0.96 });
-        hvFloor.color.setHex(0x2a2e34);
-        hvFloor.envMapIntensity = 0.34;
+        hvFloor.color.setHex(0x565c64);
+        hvFloor.envMapIntensity = 0.52;
       }
     });
     // grounded wire-mesh safety fence in front of the cladding
@@ -4959,15 +4993,13 @@ function buildRooms(
       put(g, new THREE.SphereGeometry(0.11, 16, 10), glow(0xfff4e0), x, 4.0, -1.6);
     });
     legs(g, portrait ? 4.2 : 7.8, 4.6, -0.15, m.darkAlu, 0.22);
-    noCast(mergeStatic(g));
-  }
+  });
 
-  /* ---------------- 3. genomics lab ---------------- */
-  {
-    const g = room(levels.dna);
+  /* ---------------- 3. genomics lab (deferred) ---------------- */
+  deferRoom(levels.dna, (g, bindPhoto) => {
     const lamps: Lamp[] = [[-lx, 4.4 - midY], [0, 5.2 - midY], [lx, 4.4 - midY]];
     const labWallMat = vshade(new THREE.MeshPhysicalMaterial({
-      color: 0x20262e,
+      color: 0x5c646e,
       map: tilePack.map,
       normalMap: tilePack.normalMap,
       normalScale: new THREE.Vector2(0.85, 0.85),
@@ -4976,15 +5008,15 @@ function buildRooms(
       metalness: 0.04,
       clearcoat: 0.22,
       clearcoatRoughness: 0.28,
-      envMapIntensity: 0.34,
+      envMapIntensity: 0.55,
     }));
     walls(g, labWallMat, lamps);
     for (let x = -halfW + 1.3; x < halfW; x += 1.6) put(g, bev(0.02, H, 0.012, 0.003), m.darkAlu, x, midY, back + 0.008);
     [2.9, 4.7].forEach((y) => put(g, bev(W, 0.02, 0.012, 0.003), m.darkAlu, 0, y, back + 0.008));
-    const labFloor = std(0x282d34, 0.48, 0.05, blotch);
+    const labFloor = std(0x586068, 0.48, 0.05, blotch);
     laid(g, labFloor, 1.3, 1.3, 0.008, 0.07, false);
     // wall cabinets, steel counter and reagent shelving
-    const cab = std(0x363d45, 0.48, 0.06);
+    const cab = std(0x505862, 0.48, 0.06);
     const steel = std(0x525860, 0.34, 0.82, brushed, [1, 2]);
     const counterY = floor + 1.55;
     for (let x = -halfW + 0.55; x < halfW; x += 1.02) {
@@ -5019,11 +5051,11 @@ function buildRooms(
     bindPhoto((assets, reg) => {
       if (!assets.concreteFloor) return;
       applyPbrSet(labFloor, assets.concreteFloor, 1.2, 1.2, 0.55, reg, { keepColor: true, roughness: 0.82 });
-      labFloor.color.setHex(0x282d34);
-      labFloor.envMapIntensity = 0.36;
+      labFloor.color.setHex(0x586068);
+      labFloor.envMapIntensity = 0.55;
       applyPbrSet(labTop, assets.concreteFloor, 2.2, 1.6, 0.45, reg, { keepColor: true, roughness: 0.68 });
-      labTop.color.setHex(0x101318);
-      labTop.envMapIntensity = 0.42;
+      labTop.color.setHex(0x2a3038);
+      labTop.envMapIntensity = 0.55;
     });
     put(g, bev(bw + 0.04, 0.06, 5.04, 0.015), steel, 0, -0.16, 0);
     const n = portrait ? 3 : 5;
@@ -5033,22 +5065,20 @@ function buildRooms(
       put(g, bev(cw - 0.03, -floor - 0.3, 4.4, 0.015), cab, x, (floor - 0.2 + 0.1) / 2, 0);
       put(g, bev(cw * 0.45, 0.035, 0.04, 0.012), m.alu, x, -0.38, 2.23);
     }
-    noCast(mergeStatic(g));
-  }
+  });
 
-  /* ---------------- 4. temple hall: ashlar sandstone ---------------- */
-  {
-    const g = room(levels.empires);
+  /* ---------------- 4. temple hall: ashlar sandstone (deferred) ---------------- */
+  deferRoom(levels.empires, (g, bindPhoto) => {
     const stone = (pbr.matSandstone as THREE.MeshStandardMaterial).clone();
     stone.color.set(0xffffff);
     const lamps: Lamp[] = [[-lx, 2.6 - midY], [lx, 2.6 - midY]];
-    masonry(g, stone, 0x4a3a2a, 1.25, 0.56, 0.018, lamps, [0xd9c2a0, 0xcbb08c, 0xe2cfae, 0xbfa480]);
+    masonry(g, stone, 0x5c4a38, 1.85, 0.84, 0.02, lamps, [0xe6d2b4, 0xd9bf9a, 0xefe0c4, 0xd2b896]);
     laid(g, stone, 1.15, 1.0, 0.02, 0.3, true);
     bindPhoto((assets, reg) => {
       if (!assets.sandstoneAshlar) return;
-      applyPbrSet(stone, assets.sandstoneAshlar, 1.1, 0.8, 1.25, reg, { keepColor: true, roughness: 1.0 });
-      stone.color.setHex(0xf2dec0);
-      stone.envMapIntensity = 0.75;
+      applyPbrSet(stone, assets.sandstoneAshlar, 1.1, 0.8, 1.25, reg, { keepColor: true, roughness: 0.92 });
+      stone.color.setHex(0xfff0d8);
+      stone.envMapIntensity = 1.25;
     });
     // carved string course and plinth moulding
     [floor + 0.18, 4.25].forEach((y) => {
@@ -5074,12 +5104,10 @@ function buildRooms(
     put(g, bev(tw - 0.2, -floor - 0.36, 6.0, 0.03), pbr.matSandstoneDark, 0, (floor - 0.36) / 2, 0);
     for (let x = -tw / 2 + 0.35; x < tw / 2 - 0.2; x += 0.34) put(g, bev(0.2, -floor - 0.62, 0.1, 0.045), pbr.matSandstone, x, (floor - 0.36) / 2, 3.02);
     put(g, bev(tw, 0.14, 6.2, 0.04), pbr.matSandstone, 0, floor + 0.07, 0);
-    noCast(mergeStatic(g));
-  }
+  });
 
-  /* ---------------- 5. machine workshop: brick, pegboard, hand tools ---------------- */
-  {
-    const g = room(levels.craft);
+  /* ---------------- 5. machine workshop: brick, pegboard, hand tools (deferred) ---------------- */
+  deferRoom(levels.craft, (g, bindPhoto) => {
     const lamps: Lamp[] = [[-lx, 3.9 - midY], [0, 4.3 - midY], [lx, 3.9 - midY]];
     const brickBackMat = vshade(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0, map: fine, bumpMap: fine, bumpScale: 0.5 }));
     const brickSideMat = vshade(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0, map: fine, bumpMap: fine, bumpScale: 0.5 }));
@@ -5092,24 +5120,24 @@ function buildRooms(
     const benchLegsWood = std(0x885c34, 0.56, 0, wood);
     bindPhoto((assets, reg) => {
       if (assets.workshopBrick) {
-        applyPbrSet(brickBackMat, assets.workshopBrick, 4.2, 2.6, 1.55, reg, { roughness: 1.0 });
+        applyPbrSet(brickBackMat, assets.workshopBrick, 4.2, 2.6, 1.55, reg, { roughness: 0.95 });
         brickBackMat.color.setHex(0xffffff);
-        brickBackMat.envMapIntensity = 0.85;
-        applyPbrSet(brickSideMat, assets.workshopBrick, 2.2, 2.6, 1.55, reg, { roughness: 1.0 });
+        brickBackMat.envMapIntensity = 1.38;
+        applyPbrSet(brickSideMat, assets.workshopBrick, 2.2, 2.6, 1.55, reg, { roughness: 0.95 });
         brickSideMat.color.setHex(0xffffff);
-        brickSideMat.envMapIntensity = 0.85;
+        brickSideMat.envMapIntensity = 1.38;
       }
       if (assets.oakWorkbench) {
-        applyPbrSet(floorWood, assets.oakWorkbench, 1.2, 0.35, 0.8, reg, { keepColor: true, roughness: 0.88 });
-        floorWood.color.setHex(0xe4c298);
-        floorWood.envMapIntensity = 1.05;
-        applyPbrSet(oak, assets.oakWorkbench, 2.4, 1.8, 0.72, reg, { roughness: 0.86 });
-        oak.color.setHex(0xf6d8ac);
-        oak.envMapIntensity = 1.15;
-        applyPbrSet(benchLegsWood, assets.oakWorkbench, 1.0, 2.0, 0.75, reg, { roughness: 0.9 });
-        benchLegsWood.color.setHex(0xb88658);
+        applyPbrSet(floorWood, assets.oakWorkbench, 1.2, 0.35, 0.8, reg, { keepColor: true, roughness: 0.85 });
+        floorWood.color.setHex(0xfae2c2);
+        floorWood.envMapIntensity = 1.28;
+        applyPbrSet(oak, assets.oakWorkbench, 2.4, 1.8, 0.72, reg, { roughness: 0.84 });
+        oak.color.setHex(0xffe8c6);
+        oak.envMapIntensity = 1.3;
+        applyPbrSet(benchLegsWood, assets.oakWorkbench, 1.0, 2.0, 0.75, reg, { roughness: 0.88 });
+        benchLegsWood.color.setHex(0xd4a476);
         applyPbrSet(handle, assets.oakWorkbench, 0.5, 1.0, 0.6, reg, { roughness: 0.72 });
-        handle.color.setHex(0xb47842);
+        handle.color.setHex(0xd0945c);
       }
     });
     [-1, 1].forEach((s) => {
@@ -5117,7 +5145,7 @@ function buildRooms(
       const z = back + 0.14;
       put(g, bev(2.3, 2.6, 0.07, 0.012), std(0xa98a5e, 0.75, 0, fine), cx, 1.6, z - 0.03);
       const holes: THREE.Matrix4[] = [];
-      for (let i = 0; i < 15; i++) for (let j = 0; j < 17; j++) holes.push(mtx(V3(cx - 1.05 + i * 0.15, 0.4 + j * 0.15, z + 0.007)));
+      for (let i = 0; i < 10; i++) for (let j = 0; j < 11; j++) holes.push(mtx(V3(cx - 1.0 + i * 0.22, 0.4 + j * 0.22, z + 0.007)));
       instances(g, new THREE.CircleGeometry(0.018, 10), new THREE.MeshBasicMaterial({ color: 0x120c07 }), holes);
       // open-ended spanners, graded by size
       for (let i = 0; i < 6; i++) {
@@ -5147,20 +5175,18 @@ function buildRooms(
     const bw = portrait ? 4.5 : 8.0;
     put(g, bev(bw, 0.2, 5.3, 0.03), oak, 0, -0.37, 0);
     legs(g, bw - 0.5, 4.6, -0.45, benchLegsWood, 0.28);
-    noCast(mergeStatic(g));
-  }
+  });
 
-  /* ---------------- 6. studio: walnut slat wall ---------------- */
-  {
-    const g = room(levels.contact);
+  /* ---------------- 6. studio: walnut slat wall (deferred) ---------------- */
+  deferRoom(levels.contact, (g, bindPhoto) => {
     const lamps: Lamp[] = [[-lx, 3.9 - midY], [lx, 3.9 - midY]];
-    walls(g, vshade(std(0x1b1c1e, 0.98, 0, fine, [12, 8])), lamps);
+    walls(g, vshade(std(0x323438, 0.98, 0, fine, [12, 8])), lamps);
     const walnut = std(0xffffff, 0.42, 0, wood, [0.12, 1]);
     const ms: THREE.Matrix4[] = [];
     const cols: THREE.Color[] = [];
     for (let x = -halfW + 0.1, i = 0; x < halfW; x += 0.19, i++) {
       ms.push(mtx(V3(x, midY, back + 0.06)));
-      cols.push(new THREE.Color(0x8a5b3a).multiplyScalar((0.84 + rnd(i * 4.1) * 0.38) * wallLight(x, 0.3, W, H, lamps)));
+      cols.push(new THREE.Color(0xf6dfc6).multiplyScalar((0.92 + rnd(i * 4.1) * 0.18) * Math.max(0.84, wallLight(x, 0.3, W, H, lamps))));
     }
     const im = instances(g, lite(0.11, H - 0.05, 0.09, 0.014), walnut, ms);
     cols.forEach((c, i) => im.setColorAt(i, c));
@@ -5172,24 +5198,35 @@ function buildRooms(
     put(g, bev(dw, 0.09, 5.1, 0.02), deskTop, 0, -0.25, 0);
     bindPhoto((assets, reg) => {
       if (!assets.walnutWood) return;
-      applyPbrSet(walnut, assets.walnutWood, 0.22, 1.8, 0.72, reg, { roughness: 0.9 });
-      walnut.color.setHex(0xfff0e0);
-      walnut.envMapIntensity = 1.05;
-      applyPbrSet(walnutFloor, assets.walnutWood, 1.3, 0.32, 0.75, reg, { keepColor: true, roughness: 0.85 });
-      walnutFloor.color.setHex(0xb89678);
-      walnutFloor.envMapIntensity = 1.0;
-      applyPbrSet(deskTop, assets.walnutWood, 2.6, 1.8, 0.68, reg, { roughness: 0.78 });
-      deskTop.color.setHex(0x886446);
-      deskTop.envMapIntensity = 1.25;
+      applyPbrSet(walnut, assets.walnutWood, 0.22, 1.8, 0.72, reg, { roughness: 0.86 });
+      walnut.color.setHex(0xfffaf4);
+      walnut.envMapIntensity = 1.45;
+      applyPbrSet(walnutFloor, assets.walnutWood, 1.3, 0.32, 0.75, reg, { keepColor: true, roughness: 0.82 });
+      walnutFloor.color.setHex(0xf0ccb0);
+      walnutFloor.envMapIntensity = 1.32;
+      applyPbrSet(deskTop, assets.walnutWood, 2.6, 1.8, 0.68, reg, { roughness: 0.76 });
+      deskTop.color.setHex(0xd8ac84);
+      deskTop.envMapIntensity = 1.32;
     });
     legs(g, dw - 0.6, 4.4, -0.3, m.black, 0.18);
     [-1, 1].forEach((s) => pendant(g, s * lx, 4.1, -2.0, m.black, 0xffdcae));
-    noCast(mergeStatic(g));
-  }
+  });
+
+  // Build off-screen rooms one per frame slice right after first paint so Act 1 appears fast.
+  const pumpRooms = () => {
+    if (!root.parent) return;
+    const fn = deferredRooms.shift();
+    if (!fn) return;
+    fn();
+    if (deferredRooms.length > 0) setTimeout(pumpRooms, 16);
+  };
+  if (typeof window !== 'undefined') setTimeout(pumpRooms, 24);
 
   return {
     textures,
     applyPhotoAssets: (assets, registry) => {
+      latestAssets = assets;
+      latestRegistry = registry;
       photoBinders.forEach((fn) => fn(assets, registry));
     },
   };
